@@ -5,7 +5,7 @@
 // @version         1.0.0
 // @author          neel0012-r
 // @github          https://github.com/neel0012-r
-// @homepage        https://github.com/neel0012-r/notify-enhanced
+// @homepage        https://github.com/neel0012-r/NotifyEnhanced
 // @include         explorer.exe
 // @include         ShellExperienceHost.exe
 // @architecture    x86-64
@@ -23,16 +23,16 @@ Notification Center (Win+N) keeps working as usual.
 
 ## Previews
 
-![Floating pill - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/notify-enhanced/main/previews/floating-pill-ios.webp)
+![Floating pill - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/floating-pill-ios.webp)
 **Floating pill — iOS Dynamic Island**
 
-![Floating pill - macOS drop](https://raw.githubusercontent.com/neel0012-r/notify-enhanced/main/previews/floating-pill-macos.webp)
+![Floating pill - macOS drop](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/floating-pill-macos.webp)
 **Floating pill — macOS drop**
 
-![Attached notch - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/notify-enhanced/main/previews/attached-notch-ios.webp)
+![Attached notch - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/attached-notch-ios.webp)
 **Attached notch — iOS Dynamic Island**
 
-![Attached notch - macOS drop](https://raw.githubusercontent.com/neel0012-r/notify-enhanced/main/previews/attached-notch-macos.webp)
+![Attached notch - macOS drop](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/attached-notch-macos.webp)
 **Attached notch — macOS drop**
 
 ## Features
