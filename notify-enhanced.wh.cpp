@@ -6,11 +6,17 @@
 // @author          neel0012-r
 // @github          https://github.com/neel0012-r
 // @homepage        https://github.com/neel0012-r/NotifyEnhanced
+// @license         GPL-3.0
 // @include         explorer.exe
 // @include         ShellExperienceHost.exe
 // @architecture    x86-64
 // @compilerOptions -ld2d1 -ldwrite -ld3d11 -ldxgi -ldwmapi -lshell32 -lole32 -loleaut32 -lruntimeobject -lshlwapi -lshcore -luser32 -lgdi32 -lwindowscodecs -luuid
 // ==/WindhawkMod==
+
+// The localized banner title list comes from "Notifications placement" by m417z (GPL-3.0).
+// QuietHoursActive, BannerAllowed, IsAppAudioAllowed, IsShellProcessWait, and the
+// CreateFileW banner-sound muting hook are adapted from "Compact Notifications" by Wheatlay (GPL-3.0),
+// so this mod is licensed under GPL-3.0 as well.
 
 // ==WindhawkModReadme==
 /*
@@ -613,15 +619,35 @@ DWORD FindBannerProcessPid() {
     return fp.pid;
 }
 
+constexpr wchar_t kNotchWndClass[] = L"NotifyEnhancedNotchWnd";
+
+bool QuietHoursActive() {
+    using QueryWnf_t = LONG(NTAPI*)(const ULONGLONG*, const void*, const void*,
+                                    ULONG*, void*, ULONG*);
+    static QueryWnf_t queryWnf = reinterpret_cast<QueryWnf_t>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryWnfStateData"));
+    if (!queryWnf) return false;
+    constexpr ULONGLONG kQuietHoursState = 0x0D83063EA3BF1C75ULL;
+    ULONG changeStamp = 0;
+    ULONG profile = 0;
+    ULONG size = sizeof(profile);
+    return queryWnf(&kQuietHoursState, nullptr, nullptr, &changeStamp, &profile,
+                    &size) >= 0 &&
+           size == sizeof(profile) && profile != 0;
+}
+
 // ===========================================================================
 // PART 1: ShellExperienceHost.exe — Complete Toast Banner Suppression
 // ===========================================================================
 
 namespace ShellToastSuppressor {
 
-constexpr wchar_t kNotchWndClass[] = L"NotifyEnhancedNotchWnd";
 std::mutex g_toastWndsMutex;
 std::vector<HWND> g_toastWnds;
+
+bool ShouldHideBannerNow() {
+    return g_hideDefaultBanner.load() && !QuietHoursActive();
+}
 
 bool IsTrackedOrToastWindow(HWND hWnd) {
     if (!hWnd || !IsCoreWindowClass(hWnd)) return false;
@@ -710,7 +736,7 @@ void SuppressToastWindowNow(HWND hWnd) {
 }
 
 void RefreshTrackedToasts(bool forceUncloak = false) {
-    bool hide = !forceUncloak && g_hideDefaultBanner.load();
+    bool hide = !forceUncloak && ShouldHideBannerNow();
     std::vector<HWND> wnds;
     {
         std::lock_guard<std::mutex> lock(g_toastWndsMutex);
@@ -738,7 +764,7 @@ HRESULT WINAPI DwmSetWindowAttribute_Hook(HWND hWnd,
                                           DWORD dwAttribute,
                                           LPCVOID pvAttribute,
                                           DWORD cbAttribute) {
-    if (dwAttribute == DWMWA_CLOAK && g_hideDefaultBanner.load() &&
+    if (dwAttribute == DWMWA_CLOAK && ShouldHideBannerNow() &&
         IsTrackedOrToastWindow(hWnd)) {
         BOOL cloak = TRUE;
         return DwmSetWindowAttribute_Original(hWnd, dwAttribute, &cloak,
@@ -761,7 +787,7 @@ void OnCreatedCoreWindow(HWND hWnd, LPCWSTR lpClassName, LPCWSTR lpWindowName) {
                 g_toastWnds.push_back(hWnd);
             }
         }
-        if (g_hideDefaultBanner.load()) {
+        if (ShouldHideBannerNow()) {
             SuppressToastWindowNow(hWnd);
         }
     }
@@ -782,7 +808,7 @@ HWND WINAPI CreateWindowInBand_Hook(DWORD dwExStyle,
                                     DWORD dwBand) {
     bool textClass = (reinterpret_cast<ULONG_PTR>(lpClassName) &
                       ~static_cast<ULONG_PTR>(0xffff)) != 0;
-    if (g_hideDefaultBanner.load() && textClass &&
+    if (ShouldHideBannerNow() && textClass &&
         _wcsicmp(lpClassName, L"Windows.UI.Core.CoreWindow") == 0 &&
         IsToastWindowTitle(lpWindowName)) {
         dwStyle &= ~WS_VISIBLE;
@@ -812,7 +838,7 @@ HWND WINAPI CreateWindowInBandEx_Hook(DWORD dwExStyle,
                                       DWORD dwTypeFlags) {
     bool textClass = (reinterpret_cast<ULONG_PTR>(lpClassName) &
                       ~static_cast<ULONG_PTR>(0xffff)) != 0;
-    if (g_hideDefaultBanner.load() && textClass &&
+    if (ShouldHideBannerNow() && textClass &&
         _wcsicmp(lpClassName, L"Windows.UI.Core.CoreWindow") == 0 &&
         IsToastWindowTitle(lpWindowName)) {
         dwStyle &= ~WS_VISIBLE;
@@ -833,7 +859,7 @@ BOOL WINAPI SetWindowPos_Hook(HWND hWnd,
                               int cx,
                               int cy,
                               UINT uFlags) {
-    if (g_hideDefaultBanner.load() && IsTrackedOrToastWindow(hWnd)) {
+    if (ShouldHideBannerNow() && IsTrackedOrToastWindow(hWnd)) {
         ApplyCloak(hWnd, true);
         X = -32000;
         Y = -32000;
@@ -844,7 +870,7 @@ BOOL WINAPI SetWindowPos_Hook(HWND hWnd,
 }
 
 BOOL WINAPI ShowWindow_Hook(HWND hWnd, int nCmdShow) {
-    if (g_hideDefaultBanner.load() && nCmdShow != SW_HIDE &&
+    if (ShouldHideBannerNow() && nCmdShow != SW_HIDE &&
         IsTrackedOrToastWindow(hWnd)) {
         ApplyCloak(hWnd, true);
         nCmdShow = SW_HIDE;
@@ -859,7 +885,7 @@ BOOL WINAPI ShowWindow_Hook(HWND hWnd, int nCmdShow) {
 
 BOOL WINAPI SetWindowTextW_Hook(HWND hWnd, LPCWSTR lpString) {
     BOOL res = SetWindowTextW_Original(hWnd, lpString);
-    if (res && g_hideDefaultBanner.load() && IsToastWindowTitle(lpString) &&
+    if (res && ShouldHideBannerNow() && IsToastWindowTitle(lpString) &&
         IsCoreWindowClass(hWnd)) {
         {
             std::lock_guard<std::mutex> lock(g_toastWndsMutex);
@@ -888,7 +914,8 @@ HANDLE WINAPI CreateFileW_Hook(LPCWSTR lpFileName,
         return (n > 0 && n < ARRAYSIZE(dir)) ? (std::wstring(dir) + L"\\Media\\")
                                             : std::wstring{};
     }();
-    if (lpFileName && !mediaDir.empty() && g_shellSoundMode.load() != 0) {
+    if (lpFileName && !mediaDir.empty() && g_shellSoundMode.load() != 0 &&
+        !QuietHoursActive()) {
         size_t len = wcslen(lpFileName);
         if (len > mediaDir.size() + 4 &&
             _wcsnicmp(lpFileName, mediaDir.c_str(), mediaDir.size()) == 0) {
@@ -915,7 +942,7 @@ void TrackExistingToastWindows() {
             GetWindowThreadProcessId(hWnd, &pid);
             if (pid == static_cast<DWORD>(lParam) &&
                 IsTrackedOrToastWindow(hWnd)) {
-                if (g_hideDefaultBanner.load()) {
+                if (ShouldHideBannerNow()) {
                     SuppressToastWindowNow(hWnd);
                 }
             }
@@ -975,7 +1002,6 @@ namespace NotifyIsland {
 constexpr UINT WM_APP_NOTIFY = WM_APP + 101;
 constexpr UINT WM_APP_ANIM_DONE = WM_APP + 102;
 constexpr UINT WM_APP_SETTINGS = WM_APP + 103;
-constexpr UINT WM_APP_REFRESH_HOOK = WM_APP + 104;
 
 constexpr UINT_PTR TIMER_EXPIRE = 1;
 constexpr UINT_PTR TIMER_SETTLE_FALLBACK = 2;
@@ -1023,21 +1049,6 @@ DWORD ReadUserDword(const wchar_t* subkey,
         return val;
     }
     return defaultVal;
-}
-
-bool QuietHoursActive() {
-    using QueryWnf_t = LONG(NTAPI*)(const ULONGLONG*, const void*, const void*,
-                                    ULONG*, void*, ULONG*);
-    static QueryWnf_t queryWnf = reinterpret_cast<QueryWnf_t>(
-        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryWnfStateData"));
-    if (!queryWnf) return false;
-    constexpr ULONGLONG kQuietHoursState = 0x0D83063EA3BF1C75ULL;
-    ULONG changeStamp = 0;
-    ULONG profile = 0;
-    ULONG size = sizeof(profile);
-    return queryWnf(&kQuietHoursState, nullptr, nullptr, &changeStamp, &profile,
-                    &size) >= 0 &&
-           size == sizeof(profile) && profile != 0;
 }
 
 bool BannerAllowed(const std::wstring& aumid) {
@@ -1398,10 +1409,17 @@ std::wstring FriendlyNameFromAumid(const std::wstring& aumid) {
 bool IsSafeProtocolUri(const std::wstring& raw, UINT* outScheme = nullptr) {
     if (raw.empty()) return false;
     PARSEDURLW pu{sizeof(pu)};
-    if (FAILED(ParseURLW(raw.c_str(), &pu))) return false;
-    if (pu.cchProtocol <= 1 || pu.nScheme == URL_SCHEME_INVALID ||
-        pu.nScheme == URL_SCHEME_FILE) {
+    if (FAILED(ParseURLW(raw.c_str(), &pu)) || pu.cchProtocol <= 1) {
         return false;
+    }
+    switch (pu.nScheme) {
+        case URL_SCHEME_HTTP:
+        case URL_SCHEME_HTTPS:
+        case URL_SCHEME_MAILTO:
+        case URL_SCHEME_UNKNOWN:
+            break;
+        default:
+            return false;
     }
     if (outScheme) *outScheme = pu.nScheme;
     return true;
@@ -3387,9 +3405,6 @@ LRESULT CALLBACK NotchWndProc(HWND hWnd,
         case WM_APP_NOTIFY:
             if (g_renderer) g_renderer->OnNotifyMessage();
             return 0;
-        case WM_APP_REFRESH_HOOK:
-            RefreshBannerWinEventHook();
-            return 0;
         case WM_APP_ANIM_DONE:
             if (g_renderer) g_renderer->FinishHide();
             return 0;
@@ -3515,12 +3530,11 @@ DWORD WINAPI UiThreadProc(LPVOID) {
             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
         reinterpret_cast<LPCWSTR>(&NotchWndProc), &selfMod);
 
-    const wchar_t* clsName = L"NotifyEnhancedNotchWnd";
     WNDCLASSEXW wc{sizeof(wc)};
     wc.lpfnWndProc = NotchWndProc;
     wc.hInstance = selfMod;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = clsName;
+    wc.lpszClassName = kNotchWndClass;
     if (!RegisterClassExW(&wc)) {
         Wh_Log(L"RegisterClassExW failed (err=%lu)", GetLastError());
         cleanupCore();
@@ -3530,12 +3544,12 @@ DWORD WINAPI UiThreadProc(LPVOID) {
     HWND hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT,
-        clsName, L"Notify Enhanced", WS_POPUP, 0, 0, 100, 100, nullptr,
+        kNotchWndClass, L"Notify Enhanced", WS_POPUP, 0, 0, 100, 100, nullptr,
         nullptr, selfMod, nullptr);
 
     if (!hwnd) {
         Wh_Log(L"Failed to create Notify Enhanced window");
-        UnregisterClassW(clsName, selfMod);
+        UnregisterClassW(kNotchWndClass, selfMod);
         cleanupCore();
         return 0;
     }
@@ -3557,7 +3571,7 @@ DWORD WINAPI UiThreadProc(LPVOID) {
         Wh_Log(L"Failed to initialize Composition/Direct2D renderer");
         delete renderer;
         DestroyWindow(hwnd);
-        UnregisterClassW(clsName, selfMod);
+        UnregisterClassW(kNotchWndClass, selfMod);
         cleanupCore();
         return 0;
     }
@@ -3603,7 +3617,7 @@ DWORD WINAPI UiThreadProc(LPVOID) {
     delete soundPlayer;
     delete renderer;
     DestroyWindow(hwnd);
-    UnregisterClassW(clsName, selfMod);
+    UnregisterClassW(kNotchWndClass, selfMod);
     cleanupCore();
     return 0;
 }
