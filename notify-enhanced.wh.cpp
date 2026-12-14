@@ -644,7 +644,7 @@ bool QuietHoursActive() {
            size == sizeof(profile) && profile != 0;
 }
 
-bool IsWindowCoveringMonitor(HWND hWnd) {
+bool IsWindowFullscreenOnMonitor(HWND hWnd) {
     if (!hWnd || hWnd == GetShellWindow() || hWnd == GetDesktopWindow() ||
         !IsWindowVisible(hWnd) || IsIconic(hWnd)) {
         return false;
@@ -653,6 +653,10 @@ bool IsWindowCoveringMonitor(HWND hWnd) {
     if (SUCCEEDED(DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, &cloaked,
                                         sizeof(cloaked))) &&
         cloaked) {
+        return false;
+    }
+    LONG_PTR exStyle = GetWindowLongPtrW(hWnd, GWL_EXSTYLE);
+    if ((exStyle & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0) {
         return false;
     }
     WCHAR cls[40]{};
@@ -672,10 +676,25 @@ bool IsWindowCoveringMonitor(HWND hWnd) {
     if (!mon) return false;
     MONITORINFO mi{sizeof(mi)};
     if (!GetMonitorInfoW(mon, &mi)) return false;
-    return rc.left <= mi.rcMonitor.left + 2 &&
-           rc.top <= mi.rcMonitor.top + 2 &&
-           rc.right >= mi.rcMonitor.right - 2 &&
-           rc.bottom >= mi.rcMonitor.bottom - 2;
+    if (rc.left > mi.rcMonitor.left + 2 || rc.top > mi.rcMonitor.top + 2 ||
+        rc.right < mi.rcMonitor.right - 2 ||
+        rc.bottom < mi.rcMonitor.bottom - 2) {
+        return false;
+    }
+
+    // With auto-hide taskbar enabled, normal maximized windows cover the full
+    // monitor rect. Reject standard desktop maximized windows (caption +
+    // zoomed, or DWM invisible border overhang beyond monitor bounds).
+    DWORD style = static_cast<DWORD>(GetWindowLongW(hWnd, GWL_STYLE));
+    bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
+    bool frameOverhang = (rc.left < mi.rcMonitor.left - 2 &&
+                          rc.top < mi.rcMonitor.top - 2 &&
+                          rc.right > mi.rcMonitor.right + 2 &&
+                          rc.bottom > mi.rcMonitor.bottom + 2);
+    if (frameOverhang || (hasCaption && IsZoomed(hWnd))) {
+        return false;
+    }
+    return true;
 }
 
 bool IsFullscreenActive(QUERY_USER_NOTIFICATION_STATE* outState = nullptr) {
@@ -687,20 +706,7 @@ bool IsFullscreenActive(QUERY_USER_NOTIFICATION_STATE* outState = nullptr) {
             return true;
         }
     }
-    if (IsWindowCoveringMonitor(GetForegroundWindow())) {
-        return true;
-    }
-    bool found = false;
-    EnumWindows(
-        [](HWND hWnd, LPARAM lParam) -> BOOL {
-            if (IsWindowCoveringMonitor(hWnd)) {
-                *reinterpret_cast<bool*>(lParam) = true;
-                return FALSE;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&found));
-    return found;
+    return IsWindowFullscreenOnMonitor(GetForegroundWindow());
 }
 
 // ===========================================================================
@@ -1934,7 +1940,7 @@ std::vector<NotificationItem> QueryNewToasts(
             if (!lines.empty()) {
                 item.title = std::move(lines[0]);
                 for (size_t i = 1; i < lines.size(); i++) {
-                    if (!item.body.empty()) item.body += L" · ";
+                    if (!item.body.empty()) item.body += L" \u00B7 ";
                     item.body += lines[i];
                 }
             } else {
@@ -2762,8 +2768,8 @@ struct NotchRenderer {
         // 2. Subtle equal 360-degree halo right around the icon center
         float haloR = std::min(ambW * 0.21f, ambH * 0.48f);
         paintRadial(ambW * 0.22f, ambH * 0.50f, haloR, haloR,
-                    activeTheme.isLight ? 0.15f : 0.22f,
-                    activeTheme.isLight ? 0.05f : 0.08f);
+                    activeTheme.isLight ? 0.16f : 0.24f,
+                    activeTheme.isLight ? 0.05f : 0.09f);
         surfInterop->EndDraw();
     }
 
@@ -2866,7 +2872,7 @@ struct NotchRenderer {
 
         std::wstring subtitle;
         if (!item.appName.empty() && !item.body.empty()) {
-            subtitle = item.appName + L" · " + item.body;
+            subtitle = item.appName + L" \u00B7 " + item.body;
         } else if (!item.body.empty()) {
             subtitle = item.body;
         } else {
@@ -2878,7 +2884,7 @@ struct NotchRenderer {
             std::wstring single = item.title;
             size_t titleLen = single.size();
             if (!subtitle.empty()) {
-                single += L"  ·  " + subtitle;
+                single += L" \u00B7 " + subtitle;
             }
             winrt::com_ptr<IDWriteTextLayout> layout;
             if (subFmt &&
@@ -2931,9 +2937,11 @@ struct NotchRenderer {
         surfInterop->EndDraw();
     }
 
+    static constexpr float CLOSE_AMBIENT_PAD_DIP = 8.0f;
+
     void DrawCloseLayer(bool hover) {
-        int sidePx =
-            std::max(1, static_cast<int>(std::round(curCloseDip * scale)));
+        float surfDip = curCloseDip + 2.0f * CLOSE_AMBIENT_PAD_DIP;
+        int sidePx = std::max(1, static_cast<int>(std::round(surfDip * scale)));
         auto surfInterop = closeSurface.as<ICompositionDrawingSurfaceInterop>();
         surfInterop->Resize({sidePx, sidePx});
         closeVisual.Size(
@@ -2951,27 +2959,58 @@ struct NotchRenderer {
                                            static_cast<float>(offset.y)));
         ctx->Clear(D2D1_COLOR_F{0, 0, 0, 0});
 
-        winrt::com_ptr<ID2D1SolidColorBrush> brush;
-        float bgAlpha = hover ? 0.24f : 0.12f;
-        D2D1_COLOR_F bgCol = activeTheme.isLight
-                                 ? D2D1::ColorF(0.11f, 0.11f, 0.12f, bgAlpha)
-                                 : D2D1::ColorF(1.0f, 1.0f, 1.0f, bgAlpha);
-        ctx->CreateSolidColorBrush(bgCol, brush.put());
-        float half = curCloseDip * 0.5f;
-        ctx->FillRoundedRectangle(
-            D2D1::RoundedRect({0.0f, 0.0f, curCloseDip, curCloseDip}, half,
-                              half),
-            brush.get());
+        float center = surfDip * 0.5f;
+        if (hover) {
+            float rad = surfDip * 0.48f;
+            float peakA = activeTheme.isLight ? 0.44f : 0.54f;
+            float midA = activeTheme.isLight ? 0.22f : 0.28f;
+            float outerA = activeTheme.isLight ? 0.07f : 0.09f;
+            D2D1_GRADIENT_STOP stops[4] = {
+                {0.00f, D2D1::ColorF(0.98f, 0.24f, 0.28f, peakA)},
+                {0.38f, D2D1::ColorF(0.94f, 0.17f, 0.22f, midA)},
+                {0.72f, D2D1::ColorF(0.88f, 0.13f, 0.18f, outerA)},
+                {1.00f, D2D1::ColorF(0.88f, 0.13f, 0.18f, 0.0f)},
+            };
+            winrt::com_ptr<ID2D1GradientStopCollection> stopCol;
+            if (SUCCEEDED(ctx->CreateGradientStopCollection(
+                    stops, 4, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP,
+                    stopCol.put())) &&
+                stopCol) {
+                D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES props{};
+                props.center = D2D1::Point2F(center, center);
+                props.radiusX = rad;
+                props.radiusY = rad;
+                winrt::com_ptr<ID2D1RadialGradientBrush> radBrush;
+                if (SUCCEEDED(ctx->CreateRadialGradientBrush(
+                        props, stopCol.get(), radBrush.put())) &&
+                    radBrush) {
+                    ctx->FillEllipse(
+                        D2D1::Ellipse({center, center}, rad, rad),
+                        radBrush.get());
+                }
+            }
+        }
 
+        winrt::com_ptr<ID2D1SolidColorBrush> brush;
+        ctx->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), brush.put());
         IDWriteTextFormat* activeCloseFmt =
             (curMinimal && slimCloseFmt) ? slimCloseFmt.get() : closeFmt.get();
-        if (activeCloseFmt) {
+        if (activeCloseFmt && brush) {
             Rgba fg = activeTheme.text;
-            fg.a = hover ? 0xF2 : 0xB8;
+            if (hover) {
+                fg = activeTheme.isLight ? Rgba{0x7F, 0x12, 0x18, 0xF2}
+                                         : Rgba{0xFF, 0xFF, 0xFF, 0xFA};
+            } else {
+                fg.a = 0xB8;
+            }
             brush->SetColor(ToD2DColor(fg));
             const wchar_t closeGlyph[] = L"\uE711";
-            ctx->DrawTextW(closeGlyph, 1, activeCloseFmt,
-                           {0.0f, 0.0f, curCloseDip, curCloseDip}, brush.get());
+            D2D1_RECT_F glyphRect{
+                CLOSE_AMBIENT_PAD_DIP, CLOSE_AMBIENT_PAD_DIP,
+                CLOSE_AMBIENT_PAD_DIP + curCloseDip,
+                CLOSE_AMBIENT_PAD_DIP + curCloseDip};
+            ctx->DrawTextW(closeGlyph, 1, activeCloseFmt, glyphRect,
+                           brush.get());
         }
         surfInterop->EndDraw();
     }
@@ -3150,15 +3189,16 @@ struct NotchRenderer {
             float closeX = curTotalW - curShPx - curCloseRightPx;
             float closeSize = curCloseDip * scale;
             float closeY = (curTotalH - closeSize) * 0.5f;
-            closeVisual.Offset({closeX, closeY, 0.0f});
+            float ambPadPx = CLOSE_AMBIENT_PAD_DIP * scale;
+            closeVisual.Offset({closeX - ambPadPx, closeY - ambPadPx, 0.0f});
             closeBtnDipRect = {
                 static_cast<LONG>(
-                    std::round(curMarginX + closeX - 6.0f * scale)),
-                static_cast<LONG>(std::round(curTopY + closeY - 6.0f * scale)),
+                    std::round(curMarginX + closeX - 5.0f * scale)),
+                static_cast<LONG>(std::round(curTopY + closeY - 5.0f * scale)),
                 static_cast<LONG>(
-                    std::round(curMarginX + closeX + closeSize + 6.0f * scale)),
+                    std::round(curMarginX + closeX + closeSize + 5.0f * scale)),
                 static_cast<LONG>(std::round(curTopY + closeY + closeSize +
-                                             6.0f * scale))};
+                                             5.0f * scale))};
 
             root.CenterPoint(
                 {curMarginX + curTotalW * 0.5f, curTopY, 0.0f});
@@ -3191,7 +3231,8 @@ struct NotchRenderer {
 
                 iconVisual.Offset({iconCenterX, iconCenterY, 0.0f});
                 iconVisual.Opacity(1.0f);
-                textVisual.Offset({curShPx + 74.0f * scale, 0.0f, 0.0f});
+                textVisual.Offset(
+                    {curShPx + curTextLeftPx + 10.0f * scale, 0.0f, 0.0f});
                 textVisual.Opacity(0.0f);
                 closeVisual.Opacity(0.0f);
 
@@ -3347,6 +3388,9 @@ struct NotchRenderer {
         }
         SetTimer(hwnd, TIMER_CURSOR_POLL, 35, nullptr);
         PollCursorHitState();
+        if (hovered && !closeBtnHovered) {
+            closeVisual.StartAnimation(L"Opacity", Fade(1.0f, 140));
+        }
     }
 
     void StartRetract() {
@@ -3676,7 +3720,16 @@ LRESULT CALLBACK NotchWndProc(HWND hWnd,
             }
             return 0;
         case WM_MOUSELEAVE:
-            if (g_renderer) g_renderer->OnMouseLeave();
+            if (g_renderer) {
+                POINT pt{};
+                if (GetCursorPos(&pt)) {
+                    ScreenToClient(hWnd, &pt);
+                    if (g_renderer->IsPointInVisibleNotch(pt.x, pt.y)) {
+                        return 0;
+                    }
+                }
+                g_renderer->OnMouseLeave();
+            }
             return 0;
         case WM_LBUTTONUP:
             if (g_renderer) {
