@@ -644,25 +644,38 @@ bool QuietHoursActive() {
            size == sizeof(profile) && profile != 0;
 }
 
-bool IsForegroundFullscreenWindow() {
-    HWND fg = GetForegroundWindow();
-    if (!fg || fg == GetShellWindow() || fg == GetDesktopWindow()) {
+bool IsWindowCoveringMonitor(HWND hWnd) {
+    if (!hWnd || hWnd == GetShellWindow() || hWnd == GetDesktopWindow() ||
+        !IsWindowVisible(hWnd) || IsIconic(hWnd)) {
         return false;
     }
-    WCHAR cls[32]{};
-    if (GetClassNameW(fg, cls, ARRAYSIZE(cls)) &&
+    BOOL cloaked = FALSE;
+    if (SUCCEEDED(DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, &cloaked,
+                                        sizeof(cloaked))) &&
+        cloaked) {
+        return false;
+    }
+    WCHAR cls[40]{};
+    if (GetClassNameW(hWnd, cls, ARRAYSIZE(cls)) &&
         (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
          wcscmp(cls, L"Shell_TrayWnd") == 0 ||
+         wcscmp(cls, L"SecondaryTrayWnd") == 0 ||
          wcscmp(cls, kNotchWndClass) == 0)) {
         return false;
     }
     RECT rc{};
-    if (!GetWindowRect(fg, &rc)) return false;
-    HMONITOR mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    if (!GetWindowRect(hWnd, &rc)) return false;
+    if ((rc.right - rc.left) < 300 || (rc.bottom - rc.top) < 200) {
+        return false;
+    }
+    HMONITOR mon = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONULL);
+    if (!mon) return false;
     MONITORINFO mi{sizeof(mi)};
     if (!GetMonitorInfoW(mon, &mi)) return false;
-    return rc.left <= mi.rcMonitor.left && rc.top <= mi.rcMonitor.top &&
-           rc.right >= mi.rcMonitor.right && rc.bottom >= mi.rcMonitor.bottom;
+    return rc.left <= mi.rcMonitor.left + 2 &&
+           rc.top <= mi.rcMonitor.top + 2 &&
+           rc.right >= mi.rcMonitor.right - 2 &&
+           rc.bottom >= mi.rcMonitor.bottom - 2;
 }
 
 bool IsFullscreenActive(QUERY_USER_NOTIFICATION_STATE* outState = nullptr) {
@@ -674,7 +687,20 @@ bool IsFullscreenActive(QUERY_USER_NOTIFICATION_STATE* outState = nullptr) {
             return true;
         }
     }
-    return IsForegroundFullscreenWindow();
+    if (IsWindowCoveringMonitor(GetForegroundWindow())) {
+        return true;
+    }
+    bool found = false;
+    EnumWindows(
+        [](HWND hWnd, LPARAM lParam) -> BOOL {
+            if (IsWindowCoveringMonitor(hWnd)) {
+                *reinterpret_cast<bool*>(lParam) = true;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&found));
+    return found;
 }
 
 // ===========================================================================
@@ -1076,6 +1102,7 @@ struct NotificationItem {
     int iconH = 0;
     bool silentAudio = false;
     bool loopingAudio = false;
+    bool minimalFullscreen = false;
 };
 
 void PlayCustomSoundForItem(const NotificationItem& item);
@@ -1105,7 +1132,8 @@ DWORD ReadUserDword(const wchar_t* subkey,
     return defaultVal;
 }
 
-bool BannerAllowed(const std::wstring& aumid) {
+bool BannerAllowed(const std::wstring& aumid, bool* outFullscreen = nullptr) {
+    if (outFullscreen) *outFullscreen = false;
     constexpr wchar_t kNotifSettings[] =
         L"Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\"
         L"Settings";
@@ -1126,6 +1154,7 @@ bool BannerAllowed(const std::wstring& aumid) {
 
     QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
     bool fullscreen = IsFullscreenActive(&state);
+    if (outFullscreen) *outFullscreen = fullscreen;
     if (state == QUNS_NOT_PRESENT || state == QUNS_PRESENTATION_MODE) {
         return false;
     }
@@ -1852,7 +1881,8 @@ std::vector<NotificationItem> QueryNewToasts(
                 reinterpret_cast<const char*>(sql.column_text(stmt, 3));
 
             std::wstring aumid = Utf8ToWide(primaryIdRaw);
-            if (!BannerAllowed(aumid)) {
+            bool wasFullscreen = false;
+            if (!BannerAllowed(aumid, &wasFullscreen)) {
                 continue;
             }
             std::wstring xml = Utf8ToWide(payloadRaw);
@@ -1900,6 +1930,7 @@ std::vector<NotificationItem> QueryNewToasts(
             item.activationType = std::move(activationType);
             item.silentAudio = silentAudio;
             item.loopingAudio = loopingAudio;
+            item.minimalFullscreen = wasFullscreen;
             if (!lines.empty()) {
                 item.title = std::move(lines[0]);
                 for (size_t i = 1; i < lines.size(); i++) {
@@ -1922,6 +1953,7 @@ std::vector<NotificationItem> QueryNewToasts(
 }
 
 DWORD WINAPI WatcherThreadProc(LPVOID) {
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (!IsShellProcessWait()) return 0;
 
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -1943,6 +1975,7 @@ DWORD WINAPI WatcherThreadProc(LPVOID) {
     }
 
     std::wstring dbPathW = std::wstring(localAppData) + L"\\wpndatabase.db";
+    std::wstring walPathW = dbPathW + L"-wal";
     std::string dbPathUtf8 = WideToUtf8(dbPathW);
 
     int64_t lastOrder = 0;
@@ -1954,6 +1987,27 @@ DWORD WINAPI WatcherThreadProc(LPVOID) {
     Wh_Log(L"Notify Enhanced watcher started (order=%lld, id=%lld)",
            static_cast<long long>(lastOrder), static_cast<long long>(lastId));
 
+    struct FileMeta {
+        ULONGLONG writeTime = 0;
+        ULONGLONG fileSize = 0;
+    };
+    auto readMeta = [](const std::wstring& path) -> FileMeta {
+        WIN32_FILE_ATTRIBUTE_DATA fad{};
+        if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
+            return {};
+        }
+        FileMeta m;
+        m.writeTime =
+            (static_cast<ULONGLONG>(fad.ftLastWriteTime.dwHighDateTime) << 32) |
+            fad.ftLastWriteTime.dwLowDateTime;
+        m.fileSize = (static_cast<ULONGLONG>(fad.nFileSizeHigh) << 32) |
+                     fad.nFileSizeLow;
+        return m;
+    };
+    FileMeta lastDbMeta = readMeta(dbPathW);
+    FileMeta lastWalMeta = readMeta(walPathW);
+    ULONGLONG lastQueryTick = GetTickCount64();
+
     HANDLE dirChange = FindFirstChangeNotificationW(
         localAppData, FALSE,
         FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
@@ -1962,19 +2016,39 @@ DWORD WINAPI WatcherThreadProc(LPVOID) {
     HANDLE handles[3] = {g_stopEvent, g_wakeEvent, dirChange};
     DWORD handleCount = dirChange ? 3 : 2;
     while (!g_unloading.load()) {
-        DWORD wait = WaitForMultipleObjects(handleCount, handles, FALSE, 3000);
+        DWORD wait = WaitForMultipleObjects(handleCount, handles, FALSE, 120);
         if (wait == WAIT_OBJECT_0 || g_unloading.load()) {
             break;
         }
+        bool shouldQuery = false;
         if (dirChange && wait == WAIT_OBJECT_0 + 2) {
-            // Drain coalesced directory change events before reading WAL.
             while (FindNextChangeNotification(dirChange) &&
                    WaitForSingleObject(dirChange, 0) == WAIT_OBJECT_0) {
             }
-            if (WaitForSingleObject(g_stopEvent, 35) == WAIT_OBJECT_0) break;
+            if (WaitForSingleObject(g_stopEvent, 25) == WAIT_OBJECT_0) break;
+            shouldQuery = true;
         } else if (wait == WAIT_OBJECT_0 + 1) {
-            if (WaitForSingleObject(g_stopEvent, 30) == WAIT_OBJECT_0) break;
+            if (WaitForSingleObject(g_stopEvent, 25) == WAIT_OBJECT_0) break;
+            shouldQuery = true;
+        } else {
+            FileMeta curDb = readMeta(dbPathW);
+            FileMeta curWal = readMeta(walPathW);
+            if (curDb.writeTime != lastDbMeta.writeTime ||
+                curDb.fileSize != lastDbMeta.fileSize ||
+                curWal.writeTime != lastWalMeta.writeTime ||
+                curWal.fileSize != lastWalMeta.fileSize) {
+                lastDbMeta = curDb;
+                lastWalMeta = curWal;
+                shouldQuery = true;
+            } else if (GetTickCount64() - lastQueryTick >= 3000) {
+                shouldQuery = true;
+            }
         }
+        if (!shouldQuery) continue;
+
+        lastQueryTick = GetTickCount64();
+        lastDbMeta = readMeta(dbPathW);
+        lastWalMeta = readMeta(walPathW);
 
         auto items = QueryNewToasts(sql, dbPathUtf8, lastOrder, lastId,
                                     appNameCache, iconCache);
@@ -2500,7 +2574,8 @@ struct NotchRenderer {
         UINT dpi = dpiX ? dpiX : 96;
         scale = static_cast<float>(dpi) / 96.0f;
 
-        curMinimal = s.showInFullscreen && IsFullscreenActive();
+        curMinimal = s.showInFullscreen &&
+                     (currentItem.minimalFullscreen || IsFullscreenActive());
         curCardWDip = curMinimal ? std::min(static_cast<float>(s.widthDip), 340.0f)
                                  : static_cast<float>(s.widthDip);
         curCardHDip = curMinimal ? 34.0f : static_cast<float>(s.heightDip);
@@ -3690,11 +3765,28 @@ DWORD WINAPI UiThreadProc(LPVOID) {
         return 0;
     }
 
-    HWND hwnd = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
-            WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT,
-        kNotchWndClass, L"Notify Enhanced", WS_POPUP, 0, 0, 100, 100, nullptr,
-        nullptr, selfMod, nullptr);
+    using CreateWindowInBand_t =
+        HWND(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND,
+                      HMENU, HINSTANCE, PVOID, DWORD);
+    constexpr DWORD kBandAboveDesktopTopmost = 16;
+    constexpr DWORD kExStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
+                               WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP |
+                               WS_EX_LAYERED | WS_EX_TRANSPARENT;
+
+    HWND hwnd = nullptr;
+    if (HMODULE u32 = GetModuleHandleW(L"user32.dll")) {
+        if (auto createInBand = reinterpret_cast<CreateWindowInBand_t>(
+                GetProcAddress(u32, "CreateWindowInBand"))) {
+            hwnd = createInBand(kExStyle, kNotchWndClass, L"Notify Enhanced",
+                                WS_POPUP, 0, 0, 100, 100, nullptr, nullptr,
+                                selfMod, nullptr, kBandAboveDesktopTopmost);
+        }
+    }
+    if (!hwnd) {
+        hwnd = CreateWindowExW(kExStyle, kNotchWndClass, L"Notify Enhanced",
+                               WS_POPUP, 0, 0, 100, 100, nullptr, nullptr,
+                               selfMod, nullptr);
+    }
 
     if (!hwnd) {
         Wh_Log(L"Failed to create Notify Enhanced window");
