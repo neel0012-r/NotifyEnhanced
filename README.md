@@ -17,7 +17,7 @@ A Dynamic Island-style notification notch for Windows 11 with real-time optical 
 | :--- | :---: |
 | **Liquid Glass** — Expanded multi-line message | ![Liquid Glass - Expanded multi-line message](previews/liquid-glass-multiline.webp) |
 | **Liquid Glass** — Compact single-line pill | ![Liquid Glass - Compact single-line pill](previews/liquid-glass-compact.webp) |
-| **Floating pill** — iOS Dynamic Island | ![Floating pill - iOS Dynamic Island](previews/floating-pill-ios.webp) |
+| **Compact full-screen pill** — Slim single-line | ![Compact full-screen pill](previews/fullscreen-compact.webp) |
 | **Floating pill** — macOS drop | ![Floating pill - macOS drop](previews/floating-pill-macos.webp) |
 | **Attached notch** — iOS Dynamic Island | ![Attached notch - iOS Dynamic Island](previews/attached-notch-ios.webp) |
 | **Attached notch** — macOS drop | ![Attached notch - macOS drop](previews/attached-notch-macos.webp) |
