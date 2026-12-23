@@ -2327,28 +2327,118 @@ std::wstring NormalizeAlphaNumLower(const std::wstring& s) {
     return out;
 }
 
+CachedIcon LoadIconFromNotifyIconSettings(const std::wstring& aumid,
+                                          int pxSize) {
+    CachedIcon out;
+    if (aumid.empty()) return out;
+
+    HKEY hRoot = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Control Panel\\NotifyIconSettings", 0,
+                      KEY_READ, &hRoot) != ERROR_SUCCESS) {
+        return out;
+    }
+
+    WCHAR subName[128]{};
+    DWORD idx = 0;
+    for (;;) {
+        DWORD subLen = ARRAYSIZE(subName);
+        if (RegEnumKeyExW(hRoot, idx++, subName, &subLen, nullptr, nullptr,
+                          nullptr, nullptr) != ERROR_SUCCESS) {
+            break;
+        }
+        HKEY hSub = nullptr;
+        if (RegOpenKeyExW(hRoot, subName, 0, KEY_READ, &hSub) !=
+            ERROR_SUCCESS) {
+            continue;
+        }
+        WCHAR storedAumid[512]{};
+        DWORD cbA = sizeof(storedAumid);
+        DWORD typeA = 0;
+        bool match = false;
+        if (RegQueryValueExW(hSub, L"AppUserModelId", nullptr, &typeA,
+                             reinterpret_cast<BYTE*>(storedAumid), &cbA) ==
+                ERROR_SUCCESS &&
+            (typeA == REG_SZ || typeA == REG_EXPAND_SZ)) {
+            if (_wcsicmp(storedAumid, aumid.c_str()) == 0) {
+                match = true;
+            }
+        }
+        // Fallback: match numeric suffix of NotifyIconGeneratedAumid_<id>
+        if (!match) {
+            if (size_t us = aumid.rfind(L'_'); us != std::wstring::npos) {
+                std::wstring suffix = aumid.substr(us + 1);
+                if (!suffix.empty() &&
+                    _wcsicmp(subName, suffix.c_str()) == 0) {
+                    match = true;
+                }
+            }
+        }
+        if (match) {
+            WCHAR exePath[MAX_PATH * 2]{};
+            DWORD cbE = sizeof(exePath);
+            DWORD typeE = 0;
+            if (RegQueryValueExW(hSub, L"ExecutablePath", nullptr, &typeE,
+                                 reinterpret_cast<BYTE*>(exePath), &cbE) ==
+                    ERROR_SUCCESS &&
+                (typeE == REG_SZ || typeE == REG_EXPAND_SZ)) {
+                out = LoadIconFromFileOrExecutable(exePath, pxSize);
+            }
+            RegCloseKey(hSub);
+            if (!out.pixels.empty()) break;
+        } else {
+            RegCloseKey(hSub);
+        }
+    }
+    RegCloseKey(hRoot);
+    return out;
+}
+
 CachedIcon LoadIconFromRunningProcess(const std::wstring& aumid,
                                       const std::wstring& appName,
                                       const std::wstring& titleHint,
                                       int pxSize) {
     CachedIcon out;
     std::vector<std::wstring> needles;
-    auto addNeedle = [&](const std::wstring& raw) {
-        std::wstring n = NormalizeAlphaNumLower(raw);
-        if (n.size() >= 4 && n != L"systemtray" && n != L"notification" &&
-            n.rfind(L"notifyicongeneratedaumid", 0) != 0) {
-            needles.push_back(std::move(n));
+    auto isStopWord = [](const std::wstring& w) -> bool {
+        return w.size() < 4 || w == L"system" || w == L"tray" ||
+               w == L"systemtray" || w == L"notification" ||
+               w == L"notifications" || w == L"new" || w == L"from" ||
+               w == L"with" || w == L"your" || w == L"this" || w == L"that" ||
+               w == L"have" || w == L"done" || w == L"complete" ||
+               w == L"completed" || w == L"info" || w == L"alert" ||
+               w == L"warning" || w == L"error" || w == L"message" ||
+               w == L"windows" || w == L"optimized" || w == L"cleaned" ||
+               w.rfind(L"notifyicongeneratedaumid", 0) == 0;
+    };
+    auto addTokens = [&](const std::wstring& raw) {
+        std::wstring whole = NormalizeAlphaNumLower(raw);
+        if (whole.size() >= 4 && !isStopWord(whole)) {
+            needles.push_back(std::move(whole));
+        }
+        std::wstring cur;
+        for (WCHAR c : raw) {
+            if (iswalnum(c)) {
+                cur.push_back(static_cast<WCHAR>(towlower(c)));
+            } else if (!cur.empty()) {
+                if (cur.size() >= 5 && !isStopWord(cur)) {
+                    needles.push_back(cur);
+                }
+                cur.clear();
+            }
+        }
+        if (cur.size() >= 5 && !isStopWord(cur)) {
+            needles.push_back(cur);
         }
     };
-    addNeedle(appName);
-    addNeedle(titleHint);
-    // Also add tail segment of AUMID (after last '.' or '\')
+    addTokens(appName);
+    addTokens(titleHint);
     if (!aumid.empty()) {
         std::wstring tail = aumid;
         if (size_t p = tail.find_last_of(L"\\/.!"); p != std::wstring::npos) {
             tail = tail.substr(p + 1);
         }
-        addNeedle(tail);
+        addTokens(tail);
     }
     if (needles.empty()) return out;
 
@@ -2419,6 +2509,11 @@ CachedIcon LoadAppIconPixels(const std::wstring& aumid,
     // high-resolution app executable icon FIRST so we show the crisp app logo
     // instead of a dynamic tray number badge.
     if (isTray) {
+        // Exact Windows 11 Registry mapping: NotifyIconSettings -> ExecutablePath
+        out = LoadIconFromNotifyIconSettings(aumid, pxSize);
+        if (!out.pixels.empty()) return out;
+        // Fallback: smart word-token match against running process EXEs
+        // (e.g. "MEMORY OPTIMIZED" -> "WinMemoryCleaner.exe")
         out = LoadIconFromRunningProcess(aumid, appName, titleHint, pxSize);
         if (!out.pixels.empty()) return out;
     }
