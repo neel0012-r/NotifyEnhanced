@@ -38,7 +38,7 @@ A Dynamic Island-style notification notch for Windows 11 with real-time optical 
 | **Display monitor selector** | Target Primary, Cursor monitor, Active window monitor, or Monitor 1–4 |
 | **Refined Liquid Glass** | Real-time desktop refraction, RGB chromatic dispersion, Fresnel rim highlights, and drag-reactive press glow |
 | **Symmetric macOS drop** | Smooth 1:1 GPU-composited drop and upward retract with no oval distortion |
-| **Full long messages** | Automatically expands card height for multi-line messages (enabled by default) |
+| **Full long messages** | Automatically expands card height for multi-line messages (off by default) |
 | **High-resolution 96px app icons** | Smart fallback for Win32, portable, and system-tray apps so real app icons display instead of tray numbers |
 | **Native toast hover-flash fix** | Four-layer suppression prevents the hidden bottom-right Windows toast from flashing on cursor hover |
 | **Screen recording toggle** | Optional *Allow screen recording & screenshots* setting (disabled by default) at the bottom of Settings |
