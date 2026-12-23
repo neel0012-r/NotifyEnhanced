@@ -22,119 +22,61 @@
 /*
 # Notify Enhanced
 
-Notify Enhanced replaces the default Windows 11 toast banner with a compact,
-Dynamic Island-style notification island at the top center of your screen. It
-stays hidden while idle, morphs in smoothly when a notification arrives, and
-retracts cleanly when done. Notification Center (`Win+N`) keeps working as
-usual.
+`v1.2.0` · `Windows 11 x64` · `Real-Time Liquid Glass` · `GPL-3.0`
 
-> **Tip:** Right-click anywhere on a notification to dismiss it immediately.
+A Dynamic Island-style notification notch for Windows 11 with real-time optical Liquid Glass, chromatic edge dispersion, Fresnel highlights, fluid spring physics, custom sounds, and multi-monitor targeting. The island stays hidden while idle and leaves Notification Center (`Win+N`) untouched.
+
+> ### **TO DISMISS THE NOTIFICATION, RIGHT-CLICK THE NOTIFICATION.**
+> The hover close button has been removed for a cleaner layout with full-width text.
 
 ## Previews
 
-![Liquid Glass - Expanded multi-line message](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/liquid-glass-multiline.webp)
-**Liquid Glass — Expanded multi-line message**
+| Shape & Style | Preview |
+| :--- | :---: |
+| **Liquid Glass** — Expanded multi-line message | ![Liquid Glass - Expanded multi-line message](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/liquid-glass-multiline.webp) |
+| **Liquid Glass** — Compact single-line pill | ![Liquid Glass - Compact single-line pill](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/liquid-glass-compact.webp) |
+| **Floating pill** — iOS Dynamic Island | ![Floating pill - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/floating-pill-ios.webp) |
+| **Floating pill** — macOS drop | ![Floating pill - macOS drop](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/floating-pill-macos.webp) |
+| **Attached notch** — iOS Dynamic Island | ![Attached notch - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/attached-notch-ios.webp) |
+| **Attached notch** — macOS drop | ![Attached notch - macOS drop](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/attached-notch-macos.webp) |
 
-![Liquid Glass - Compact single-line pill](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/liquid-glass-compact.webp)
-**Liquid Glass — Compact single-line pill**
+## Controls
 
-![Floating pill - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/floating-pill-ios.webp)
-**Floating pill — iOS Dynamic Island**
+| Action | Result |
+| :--- | :--- |
+| **Left-click** | Opens the app or link behind the notification (or dismisses only) |
+| **Left-click, hold & drag** | Moves the tactile Liquid Glass specular highlight under your cursor |
+| **Right-click anywhere** | Immediately dismisses the notification |
+| **Hover** | Pauses auto-hide while reading |
 
-![Floating pill - macOS drop](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/floating-pill-macos.webp)
-**Floating pill — macOS drop**
+## What's New in v1.2.0
 
-![Attached notch - iOS Dynamic Island](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/attached-notch-ios.webp)
-**Attached notch — iOS Dynamic Island**
-
-![Attached notch - macOS drop](https://raw.githubusercontent.com/neel0012-r/NotifyEnhanced/main/previews/attached-notch-macos.webp)
-**Attached notch — macOS drop**
-
-## What's New in 1.2.0
-
-- **Multi-line message expansion:** Automatically grows the island height to
-  show full long messages (e.g. WhatsApp, Telegram) instead of truncating to a
-  single line.
-- **Multi-monitor selection:** Choose Primary monitor, Cursor monitor, Active
-  window monitor, or a specific display (Monitor 1–4).
-- **Screen capture toggle:** Optional *Allow screen recording & screenshots*
-  setting lets Liquid Glass notifications appear in OBS, Game Bar, and
-  screenshots while refracting a clean snapshot of the desktop behind them.
-- **Sharper app icons:** Expanded icon lookup pipeline covering Windows
-  HandlerAssets, AppsFolder, Registry AUMID, `.exe` / KnownFolder GUID paths,
-  and running process executables for portable and tray apps.
-- **Refined animations & suppression:** Symmetric macOS drop enter/retract
-  curves and ghost-style toast suppression that eliminates 1-frame native
-  banner flashes and stray hover hit-testing.
+| Change | Details |
+| :--- | :--- |
+| **Display monitor selector** | Target Primary, Cursor monitor, Active window monitor, or Monitor 1–4 |
+| **Refined Liquid Glass** | Real-time desktop refraction, RGB chromatic dispersion, Fresnel rim highlights, and drag-reactive press glow |
+| **Symmetric macOS drop** | Smooth 1:1 GPU-composited drop and upward retract with no oval distortion |
+| **Full long messages** | Automatically expands card height for multi-line messages (enabled by default) |
+| **High-resolution 96px app icons** | Smart fallback for Win32, portable, and system-tray apps so real app icons display instead of tray numbers |
+| **Native toast hover-flash fix** | Four-layer suppression prevents the hidden bottom-right Windows toast from flashing on cursor hover |
+| **Screen recording toggle** | Optional *Allow screen recording & screenshots* setting (disabled by default) at the bottom of Settings |
 
 ## Features
 
-**Shape**
-- **Floating pill** sits slightly below the top edge with fully rounded corners.
-- **Attached notch** sits flush with the top bezel and blends in with curved
-  shoulders.
+- **Shapes:** *Floating pill* (rounded gap below the top edge) or *Attached notch* (flush with the top bezel with curved concave shoulders).
+- **Animations:** *iOS Dynamic Island* (two-stage icon pill to full card morph) or *macOS drop* (single smooth glide in and out).
+- **Themes:** *Auto* follows Windows light or dark mode, or force *Dark* / *Light*.
+- **Ambient glow (Beta):** Softly tints the notch with the dominant color extracted from the notification icon.
+- **Full-screen compact mode:** Displays a slim single-line island over full-screen apps and games.
+- **Custom sounds:** Keep Windows default, *Silent*, or play `.mp3`, `.wav`, `.m4a`, `.aac`, `.wma`, `.flac`, or `.ogg` while cleanly muting the native toast sound.
+- **Edge-to-edge typography:** No close button clutter, giving titles and messages full width.
 
-**Animation**
-- **iOS Dynamic Island** drops in as a compact icon pill, expands into the full
-  card, then collapses back before tucking away.
-- **macOS drop** uses a smooth, symmetric drop and retract with no intermediate
-  pill stage.
+## Good to Know
 
-**Appearance**
-- **Liquid Glass effect** renders real-time optical refraction of the live
-  desktop behind the island with subtle chromatic edge dispersion, Fresnel
-  specular highlights, and tactile click feedback *(requires Frosted glass and
-  Windows transparency effects)*.
-- Follows Windows light or dark mode automatically, or can be forced to either
-  theme.
-- Classic frosted glass backdrop, with a solid tint fallback when Windows
-  transparency effects are turned off.
-- Adjustable size, corner radius, shoulder curve, top offset, tint, and accent
-  colors.
-- Ambient glow (Beta) tints the notch with the dominant color of the
-  notification icon.
-
-**Interaction**
-- **Left-click** opens the app or link behind the notification (or only
-  dismisses it, depending on your setting).
-- **Right-click anywhere on the notification** immediately dismisses it.
-- Auto-hide pauses while your cursor hovers over the notification.
-- Multi-monitor routing (Primary, Cursor, Active window, or Monitor 1–4).
-- Optional compact single-line pill over full-screen apps and games, plus a
-  separate toggle to show notifications during Do Not Disturb.
-
-**Sound**
-- Keep the Windows default sound, mute notifications, or play your own file
-  (`.mp3`, `.wav`, `.m4a`, `.aac`, `.wma`, `.flac`, `.ogg`).
-
-## Good to know
-
-- The native Windows banner is hidden by default across `explorer.exe` and
-  `ShellExperienceHost.exe`. Turn off *Hide Windows toast banner* if you want
-  to see both.
-- While the sound is set to *Custom file* or *Silent*, the native Windows
-  banner sound is muted cleanly without modifying your Windows settings.
-- Notifications are read from the local Windows notification database in
-  read-only mode and follow Windows Do Not Disturb and per-app banner settings
-  (unless *Show during Do Not Disturb* is enabled).
-- While *Liquid Glass effect* is enabled and *Allow screen recording &
-  screenshots* is off (the default), the island uses
-  `WDA_EXCLUDEFROMCAPTURE` so it can refract the live desktop continuously
-  without capturing itself. Turn on *Allow screen recording & screenshots* to
-  make it visible to screen recorders and screenshots.
-- Ambient glow is in Beta; its behavior and appearance may evolve in future
-  versions.
-
-## Why Notify Enhanced is a separate mod
-
-- **Notification-only island:** Unlike dock or persistent Dynamic Island mods,
-  nothing stays on screen when idle. The island appears only when a notification
-  arrives and retracts completely afterward.
-- **Top-center morphing & optical glass:** Unlike corner toast stylers, Notify
-  Enhanced renders at the top center with an attached curved-shoulder notch or
-  floating pill, iOS Dynamic Island two-stage morphing or symmetric macOS drop
-  animations, real-time Liquid Glass refraction, auto-expanding multi-line
-  cards, and an icon-colored ambient glow.
+- While **Liquid Glass effect** is enabled and **Allow screen recording & screenshots** is **OFF** (default), the island uses `WDA_EXCLUDEFROMCAPTURE` so it can refract the live desktop behind itself every frame without capturing itself.
+- Enabling **Allow screen recording & screenshots** allows OBS, Game Bar, and screenshots to capture the Liquid Glass notification using a frozen 1:1 pre-show desktop snapshot aligned to the card origin (no self-refraction feedback).
+- Notifications are read from the local Windows notification database (`wpndatabase.db`) in read-only mode.
+- **Notification-only island:** Nothing remains on screen when idle; the island appears only when a notification arrives and retracts afterward.
 */
 // ==/WindhawkModReadme==
 
@@ -2455,15 +2397,34 @@ CachedIcon LoadIconFromRunningProcess(const std::wstring& aumid,
     return out;
 }
 
+bool IsTrayGeneratedAumid(const std::wstring& aumid) {
+    if (aumid.empty()) return false;
+    std::wstring s = aumid;
+    if (auto slash = s.find_last_of(L"\\/"); slash != std::wstring::npos) {
+        s = s.substr(slash + 1);
+    }
+    return _wcsnicmp(s.c_str(), L"NotifyIconGeneratedAumid", 24) == 0;
+}
+
 CachedIcon LoadAppIconPixels(const std::wstring& aumid,
                              const std::wstring& assetIconUri,
                              const std::wstring& appName,
                              const std::wstring& titleHint,
                              int pxSize) {
     CachedIcon out;
+    bool isTray = IsTrayGeneratedAumid(aumid);
 
-    // 1. HandlerAssets IconUri directly from Windows wpndatabase.db
-    if (!assetIconUri.empty()) {
+    // For system-tray generated notifications (e.g. Windows Memory Cleaner
+    // whose tray icon is a single changing RAM % number), grab the real
+    // high-resolution app executable icon FIRST so we show the crisp app logo
+    // instead of a dynamic tray number badge.
+    if (isTray) {
+        out = LoadIconFromRunningProcess(aumid, appName, titleHint, pxSize);
+        if (!out.pixels.empty()) return out;
+    }
+
+    // 1. HandlerAssets IconUri directly from Windows wpndatabase.db (non-tray first)
+    if (!isTray && !assetIconUri.empty()) {
         out = LoadIconFromFileOrExecutable(assetIconUri, pxSize);
         if (!out.pixels.empty()) return out;
     }
@@ -2500,8 +2461,16 @@ CachedIcon LoadAppIconPixels(const std::wstring& aumid,
         if (!out.pixels.empty()) return out;
     }
 
-    // 5. Running process executable fallback (portable & tray apps like Windows Memory Cleaner)
-    out = LoadIconFromRunningProcess(aumid, appName, titleHint, pxSize);
+    // 5. Running process executable fallback (portable & Win32 apps)
+    if (!isTray) {
+        out = LoadIconFromRunningProcess(aumid, appName, titleHint, pxSize);
+        if (!out.pixels.empty()) return out;
+    }
+
+    // 6. Last-resort tray asset fallback if no app executable icon was found
+    if (isTray && !assetIconUri.empty()) {
+        out = LoadIconFromFileOrExecutable(assetIconUri, pxSize);
+    }
     return out;
 }
 
@@ -2708,8 +2677,9 @@ std::vector<NotificationItem> QueryNewToasts(
                     appNameCache.emplace(aumid, appName);
                 }
 
-                if (!imgSrc.empty()) {
-                    icon = LoadIconFromFileOrExecutable(imgSrc, 64);
+                bool isTray = IsTrayGeneratedAumid(aumid);
+                if (!isTray && !imgSrc.empty()) {
+                    icon = LoadIconFromFileOrExecutable(imgSrc, 96);
                 }
                 if (icon.pixels.empty()) {
                     auto iconIt = iconCache.find(aumid);
@@ -2718,21 +2688,24 @@ std::vector<NotificationItem> QueryNewToasts(
                         icon = iconIt->second;
                     } else {
                         icon = LoadAppIconPixels(aumid, assetIconUri, appName,
-                                                 titleHint, 64);
+                                                 titleHint, 96);
                         if (!icon.pixels.empty()) {
                             iconCache[aumid] = icon;
                         }
                     }
                 }
+                if (isTray && icon.pixels.empty() && !imgSrc.empty()) {
+                    icon = LoadIconFromFileOrExecutable(imgSrc, 96);
+                }
             } else {
                 appName = !assetDisplayName.empty() ? assetDisplayName
                                                     : L"Notification";
                 if (!imgSrc.empty()) {
-                    icon = LoadIconFromFileOrExecutable(imgSrc, 64);
+                    icon = LoadIconFromFileOrExecutable(imgSrc, 96);
                 }
                 if (icon.pixels.empty()) {
                     icon = LoadAppIconPixels(L"", assetIconUri, appName,
-                                             titleHint, 64);
+                                             titleHint, 96);
                 }
             }
 
@@ -4075,8 +4048,10 @@ struct NotchRenderer {
         curPillH = std::round(std::min(curTotalH, pillBodyDip * scale));
         curIconSizePx = std::round(curIconDip * scale);
 
-        curMarginX = std::round(8.0f * scale);
-        float extraBottom = std::round(10.0f * scale);
+        // Generous transparent window margin so underdamped Liquid Glass spring
+        // overshoot & hover scale never clip flat against the left/right HWND edges.
+        curMarginX = std::round(40.0f * scale);
+        float extraBottom = std::round(20.0f * scale);
 
         int winW =
             static_cast<int>(std::ceil(curTotalW + 2.0f * curMarginX));
